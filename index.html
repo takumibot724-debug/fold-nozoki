@@ -178,7 +178,7 @@ function manualEye(t){const e=defaultEye();let mx=manual.x,my=manual.y;
  e.x+=mx;if(st.mode==='1'){e.z+=-my}else{e.y+=my*.8;e.z+=-my*.5}return e}
 
 // ---------- 顔追跡 ----------
-const vid=$('vid');let landmarker=null,lastT=-1,raw=null;
+const vid=$('vid');let landmarker=null,lastT=-1,raw=null,dbg='';
 async function startCam(){
  if(track){stopCam();return}
  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){say('このページではカメラが使えません。GitHub Pages版のURLで開くと顔追跡が使えます。',6000);return}
@@ -188,7 +188,7 @@ async function startCam(){
   vid.srcObject=s;await vid.play();
   if(!landmarker){const mp=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
    const fs=await mp.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
-   landmarker=await mp.FaceLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',delegate:'GPU'},runningMode:'VIDEO',numFaces:1})}
+   landmarker=await mp.FaceLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',delegate:'CPU'},runningMode:'VIDEO',numFaces:1})}
   track=s;demo=false;$('bDemo').classList.remove('on');$('bCam').classList.add('on');$('bCam').textContent='顔追跡 停止';say('顔追跡を開始しました',1800);
  }catch(e){say('カメラを使えませんでした（'+(e&&e.name||'エラー')+'）。このページではカメラが許可されていない可能性があります。GitHub Pages版のURLで開いてください。',7000);stopCam()}
 }
@@ -202,6 +202,8 @@ function detect(now){
  const f=(vw/2)/Math.tan(st.fov*Math.PI/360),z=f*63/ipd;
  const p=st.eye==='r'?a:st.eye==='l'?b:{x:(a.x+b.x)/2,y:(a.y+b.y)/2};
  const sx=st.flip?1:-1;
+ dbg=`映像${vw}×${vh} 目の間隔${Math.round(ipd)}px 推定${Math.round(z)}mm`;
+ if(!(z>120&&z<2000))return; // 異常値は捨てる(視点が画面に張り付いて真っ暗になるのを防ぐ)
  raw={x:sx*(p.x-.5)*vw*z/f,y:-(p.y-.5)*vh*z/f,z};lastFace=now;
 }
 // カメラ位置：L字は上の画面、1画面は画面。既定は上辺中央付近、中心合わせで補正
@@ -228,13 +230,14 @@ function loop(t){
  detect(t);
  if(track&&raw&&t-lastFace<600)eyeT.copy(camEye());else eyeT.copy(manualEye(t));
  eye.lerp(eyeT,track?.55:.25);
+ if(!isFinite(eye.x+eye.y+eye.z))eye.copy(manualEye(t));
  place();
  const P=panels();R.shadowMap.needsUpdate=true;
  env.userData.back.visible=st.mode!=='1';
- for(const p of P){const [x,y,w,h]=p.vp;R.setViewport(x,y,w,h);R.setScissor(x,y,w,h);if(project(p,eye))R.render(scene,cam);R.shadowMap.autoUpdate=false}
+ for(const p of P){const [x,y,w,h]=p.vp;R.setViewport(x,y,w,h);R.setScissor(x,y,w,h);if(project(p,eye)||project(p,manualEye(t)))R.render(scene,cam);R.shadowMap.autoUpdate=false}
  R.shadowMap.autoUpdate=true;
  frames++;if(t-fpsT>1000){fps=frames;frames=0;fpsT=t;
-  const s=$('stat');if(track)s.textContent=raw&&t-lastFace<600?`顔追跡中 距離${Math.round(raw.z/10)}cm ・ ${fps}fps`:'顔を探しています…';
+  const s=$('stat');if(track)s.textContent=(raw&&t-lastFace<600?`顔追跡中 距離${Math.round(raw.z/10)}cm`:'顔を探しています…')+` ・ ${fps}fps ・ ${dbg}`;
   else s.textContent=demo?'デモ再生中':'指でなぞって視点を動かせます'}
 }
 
